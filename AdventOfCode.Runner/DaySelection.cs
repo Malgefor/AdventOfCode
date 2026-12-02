@@ -1,3 +1,5 @@
+using AdventOfCode.Generic;
+
 using LanguageExt;
 
 using static LanguageExt.Prelude;
@@ -21,6 +23,14 @@ public sealed record DaySelection(Seq<DiscoveredDay> Days, Option<int> Part)
                 $"No day found for {year} day {day}"),
             _ => throw new ArgumentOutOfRangeException(nameof(target), target, "Unknown target"),
         };
+
+    public Either<string, DaySelection> Supports(RunMode mode) =>
+        mode == RunMode.Run
+            ? this
+            : this.Days.Find(day => !typeof(IDay).IsAssignableFrom(day.Type)).Match(
+                legacy => Left<string, DaySelection>(
+                    $"{CommandLine.FlagOf(mode)} doesn't work on {legacy.Year} Day {legacy.Day}: legacy days only support plain runs"),
+                () => this);
 
     private static Either<string, DaySelection> NonEmpty(Seq<DiscoveredDay> days, Option<int> part, string whenEmpty) =>
         days.IsEmpty

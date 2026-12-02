@@ -14,28 +14,66 @@ public sealed record YearTarget(int Year) : Target;
 
 public sealed record DayTarget(int Year, int Day, Option<int> Part) : Target;
 
+public enum RunMode
+{
+    Run,
+    Accept,
+}
+
+public sealed record Command(Target Target, RunMode Mode);
+
 public static class CommandLine
 {
     public const string Usage =
         """
-        Usage: AdventOfCode.Runner [year [day [part]]] [--all]
+        Usage: AdventOfCode.Runner [year [day [part]]] [--all] [--accept]
           (no target)      run the latest day
           year             run every day of that year
           year day         run one day
           year day part    run one part (1 or 2)
           --all            run every day of every year
+          --accept         record the computed answer in answers.txt as accepted; targets the given part,
+                           or else the first part without an accepted answer (single day only)
         """;
 
     private const string AllFlag = "--all";
+    private const string AcceptFlag = "--accept";
 
-    public static Either<string, Target> Parse(IReadOnlyList<string> args) =>
-        args.Where(arg => arg.StartsWith('-')).ToSeq() switch
+    private static readonly Seq<string> KnownFlags = Seq(AllFlag, AcceptFlag);
+
+    public static Either<string, Command> Parse(IReadOnlyList<string> args)
+    {
+        var flags = args.Where(IsFlag).ToSeq();
+        var positional = args.Where(arg => !IsFlag(arg)).ToList();
+        var unknown = flags.Filter(flag => !KnownFlags.Contains(flag));
+        var mode = flags.Contains(AcceptFlag) ? RunMode.Accept : RunMode.Run;
+
+        return unknown.IsEmpty
+            ? ParseTarget(positional, flags.Contains(AllFlag)).Bind(target => WithMode(target, mode))
+            : Left($"Unknown option: {string.Join(' ', unknown)}");
+    }
+
+    public static string FlagOf(RunMode mode) =>
+        mode switch
         {
-            var flags when flags.IsEmpty => ParsePositional(args),
-            [AllFlag] when args.Count == 1 => new AllDaysTarget(),
-            [AllFlag] => Left("--all can't be combined with a year, day or part"),
-            var flags => Left($"Unknown option: {string.Join(' ', flags)}"),
+            RunMode.Accept => AcceptFlag,
+            _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Plain runs have no flag"),
         };
+
+    private static bool IsFlag(string arg) => arg.StartsWith('-');
+
+    private static Either<string, Target> ParseTarget(IReadOnlyList<string> positional, bool all) =>
+        (all, positional.Count) switch
+        {
+            (false, _) => ParsePositional(positional),
+            (true, 0) => new AllDaysTarget(),
+            (true, _) => Left("--all can't be combined with a year, day or part"),
+        };
+
+    private static Either<string, Command> WithMode(Target target, RunMode mode) =>
+        mode != RunMode.Run && target is AllDaysTarget or YearTarget
+            ? Left($"{FlagOf(mode)} needs a single day: no target for the latest day, or year day [part]")
+            : new Command(target, mode);
 
     private static Either<string, Target> ParsePositional(IReadOnlyList<string> args) =>
         args.ToSeq().Map(ParsePositiveNumber).Sequence().Bind(numbers => numbers switch

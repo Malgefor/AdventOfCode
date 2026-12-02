@@ -27,12 +27,12 @@ public sealed class AocRunner(
     {
         var plan = CommandLine.Parse(args)
             .MapLeft(error => $"{error}{Environment.NewLine}{Environment.NewLine}{CommandLine.Usage}")
-            .Bind(target => DayDiscovery.Discover(dayAssemblies).Map(discovery => (target, discovery)));
+            .Bind(command => DayDiscovery.Discover(dayAssemblies).Map(discovery => (command, discovery)));
 
-        return await plan.Match(planned => RunDiscovered(planned.target, planned.discovery), ReportUsageError);
+        return await plan.Match(planned => RunDiscovered(planned.command, planned.discovery), ReportUsageError);
     }
 
-    private async Task<int> RunDiscovered(Target target, Discovery discovery)
+    private async Task<int> RunDiscovered(Command command, Discovery discovery)
     {
         foreach (var type in discovery.Misnamespaced)
         {
@@ -40,15 +40,17 @@ public sealed class AocRunner(
                 $"⚠ Ignored {type.FullName}: its namespace doesn't match AdventOfCode{{Year}}.Day{{N}}");
         }
 
-        return await DaySelection.Select(discovery.Days, target).Match(RunSelection, ReportUsageError);
+        return await DaySelection.Select(discovery.Days, command.Target)
+            .Bind(selection => selection.Supports(command.Mode))
+            .Match(selection => RunSelection(selection, command.Mode), ReportUsageError);
     }
 
-    private async Task<int> RunSelection(DaySelection selection)
+    private async Task<int> RunSelection(DaySelection selection, RunMode mode)
     {
         var passed = true;
         foreach (var day in selection.Days)
         {
-            passed &= await RunDay(day, selection.Part);
+            passed &= await RunDay(day, selection.Part, mode);
         }
 
         return passed ? SuccessExitCode : FailureExitCode;
@@ -60,14 +62,21 @@ public sealed class AocRunner(
         return UsageExitCode;
     }
 
-    private async Task<bool> RunDay(DiscoveredDay day, Option<int> partFilter)
+    private async Task<bool> RunDay(DiscoveredDay day, Option<int> partFilter, RunMode mode)
     {
         await output.WriteLineAsync($"--- {day.Year} Day {day.Day} ---");
+        var log = await AnswerLog.Read(DayFolder(day));
+        foreach (var warning in log.Warnings)
+        {
+            await output.WriteLineAsync(warning);
+        }
 
         var passed = Activator.CreateInstance(day.Type) switch
         {
-            IDay instance => await RunDay(day, instance, partFilter),
-            IPuzzleDay legacy => await RunLegacyDay(legacy),
+            IDay instance => mode == RunMode.Accept
+                ? await AcceptPart(new DayRun(day, instance, log), partFilter)
+                : await RunParts(new DayRun(day, instance, log), partFilter),
+            IPuzzleDay legacy => await RunLegacyDay(legacy, log),
             _ => true,
         };
 
@@ -75,28 +84,51 @@ public sealed class AocRunner(
         return passed;
     }
 
-    private async Task<bool> RunDay(DiscoveredDay day, IDay instance, Option<int> partFilter)
+    private async Task<bool> RunParts(DayRun run, Option<int> partFilter)
     {
-        var inputPath = Path.Combine(DayFolder(day), InputFileName);
-        var input = (await ReadNonEmpty(inputPath)).Map(content => PuzzleInput.FromFileContent(content, isExample: false));
-
         var passed = true;
         foreach (var part in Parts.Filter(part => partFilter.ForAll(wanted => wanted == part)))
         {
-            passed &= await RunPart(day, instance, part, input, inputPath);
+            passed &= (await RunPart(run, part)).Passed;
         }
 
         return passed;
     }
 
-    private async Task<bool> RunPart(
-        DiscoveredDay day, IDay instance, int part, Option<PuzzleInput> input, string inputPath)
+    private async Task<bool> AcceptPart(DayRun run, Option<int> partFilter) =>
+        await TargetPart(partFilter, run.Log).Match(
+            async part =>
+            {
+                var result = await RunPart(run, part);
+                await result.Answer
+                    .Bind(answer => run.Log.Accepted(part).Match(
+                        accepted => Left<string, string>($"it already has an accepted answer: {accepted}"),
+                        () => Right<string, string>(answer)))
+                    .Match(
+                        async answer =>
+                        {
+                            await run.Log.Append(new AnswerEntry(part, answer, Verdict.Accepted));
+                            await output.WriteLineAsync($"Recorded part {part}: {answer} accepted in {run.Log.Path}");
+                        },
+                        reason => output.WriteLineAsync($"Nothing recorded for part {part}: {reason}"));
+                return result.Passed;
+            },
+            async () =>
+            {
+                await output.WriteLineAsync("Both parts are already accepted, nothing to record");
+                return true;
+            });
+
+    private static Option<int> TargetPart(Option<int> partFilter, AnswerLog log) =>
+        partFilter.Match(part => Some(part), () => Parts.Find(part => log.Accepted(part).IsNone));
+
+    private async Task<PartResult> RunPart(DayRun run, int part)
     {
-        var solve = PartSolver(instance, part);
+        var solve = PartSolver(run.Instance, part);
         var outcomes = new List<RunOutcome>();
-        foreach (var example in ExamplesOf(instance, part))
+        foreach (var example in ExamplesOf(run.Instance, part))
         {
-            var outcome = await RunExample(solve, part, example, Path.Combine(DayFolder(day), example.File));
+            var outcome = await RunExample(solve, part, example, Path.Combine(DayFolder(run.Day), example.File));
             outcomes.Add(outcome);
             if (outcome is RunOutcome.Crashed or RunOutcome.NotImplemented)
             {
@@ -105,8 +137,8 @@ public sealed class AocRunner(
         }
 
         return outcomes.TrueForAll(outcome => outcome == RunOutcome.Passed)
-            ? await RunRealInput(solve, part, input, inputPath)
-            : !outcomes.Exists(Fails);
+            ? await RunRealInput(solve, part, Path.Combine(DayFolder(run.Day), InputFileName), run.Log.Accepted(part))
+            : PartResult.Unanswered(!outcomes.Exists(Fails), "its examples didn't pass");
     }
 
     private async Task<RunOutcome> RunExample(
@@ -138,24 +170,32 @@ public sealed class AocRunner(
         return answer.Exists(actual => actual == expected) ? RunOutcome.Passed : RunOutcome.Wrong;
     }
 
-    private async Task<bool> RunRealInput(
-        Func<PuzzleInput, object> solve, int part, Option<PuzzleInput> input, string inputPath) =>
-        await input.Match(
-            async found =>
+    private async Task<PartResult> RunRealInput(
+        Func<PuzzleInput, object> solve, int part, string inputPath, Option<string> accepted) =>
+        await (await ReadNonEmpty(inputPath)).Match(
+            async content =>
             {
-                var (answer, elapsed) = Solve(solve, found);
-                return !Fails(await answer.Match(
-                    rendered => ReportAnswer(part, rendered, elapsed),
-                    exception => ReportException(part, exception)));
+                var (answer, elapsed) = Solve(solve, PuzzleInput.FromFileContent(content, isExample: false));
+                return await answer.Match(
+                    async rendered => new PartResult(
+                        !Fails(await ReportAnswer(part, rendered, elapsed, accepted)),
+                        rendered.ToEither("it returned null")),
+                    async exception =>
+                    {
+                        var outcome = await ReportException(part, exception);
+                        return PartResult.Unanswered(
+                            !Fails(outcome),
+                            outcome == RunOutcome.NotImplemented ? "it's not implemented" : "it threw an exception");
+                    });
             },
             async () =>
             {
                 await output.WriteLineAsync($"Part {part}: ⚠ No input, paste it into {inputPath}");
-                return true;
+                return PartResult.Unanswered(true, "there's no input");
             });
 
     // Each part's time is the gap between yields; days that compute eagerly before returning charge it all to part 1.
-    private async Task<bool> RunLegacyDay(IPuzzleDay legacy)
+    private async Task<bool> RunLegacyDay(IPuzzleDay legacy, AnswerLog log)
     {
         var stopwatch = Stopwatch.StartNew();
         var passed = true;
@@ -168,7 +208,7 @@ public sealed class AocRunner(
             {
                 stopwatch.Stop();
                 var answer = Optional(results.Current).Bind(result => Optional(result.PuzzleAnswer));
-                passed &= !Fails(await ReportAnswer(part, answer, stopwatch.Elapsed));
+                passed &= !Fails(await ReportAnswer(part, answer, stopwatch.Elapsed, log.Accepted(part)));
                 part++;
                 stopwatch.Restart();
             }
@@ -189,11 +229,17 @@ public sealed class AocRunner(
         return notImplemented ? RunOutcome.NotImplemented : RunOutcome.Crashed;
     }
 
-    private async Task<RunOutcome> ReportAnswer(int part, Option<string> answer, TimeSpan elapsed)
+    private async Task<RunOutcome> ReportAnswer(
+        int part, Option<string> answer, TimeSpan elapsed, Option<string> accepted)
     {
+        var regression = answer
+            .Bind(actual => accepted.Map(expected => actual == expected ? " ✅" : $" ❌ accepted answer is {expected}"))
+            .IfNone(string.Empty);
         await output.WriteLineAsync(
-            $"Part {part}: {answer.IfNone("❌ returned null")} ({FormatElapsed(elapsed)})");
-        return answer.IsSome ? RunOutcome.Passed : RunOutcome.Wrong;
+            $"Part {part}: {answer.IfNone("❌ returned null")} ({FormatElapsed(elapsed)}){regression}");
+        return answer.Exists(actual => accepted.ForAll(expected => actual == expected))
+            ? RunOutcome.Passed
+            : RunOutcome.Wrong;
     }
 
     private static (Either<Exception, Option<string>> Answer, TimeSpan Elapsed) Solve(
@@ -243,6 +289,14 @@ public sealed class AocRunner(
 
     private static string FormatElapsed(TimeSpan elapsed) =>
         $"{elapsed.TotalMilliseconds.ToString("0.###", CultureInfo.InvariantCulture)} ms";
+
+    private sealed record DayRun(DiscoveredDay Day, IDay Instance, AnswerLog Log);
+
+    // Answer is the real answer, or Left with why there is none.
+    private sealed record PartResult(bool Passed, Either<string, string> Answer)
+    {
+        public static PartResult Unanswered(bool passed, string reason) => new(passed, Left<string, string>(reason));
+    }
 
     private enum RunOutcome
     {
