@@ -336,3 +336,6 @@ ASALocalRun/
 
 # Orig files
 *.orig
+
+# Advent of Code session cookie
+/.aoc-session
