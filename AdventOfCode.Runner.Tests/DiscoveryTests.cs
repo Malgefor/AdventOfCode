@@ -24,6 +24,24 @@ public sealed class DiscoveryTests
     }
 
     [Fact]
+    public async Task Run_DayNumberWithLeadingZeroOrZero_WarnsAndIgnoresTheDay()
+    {
+        // Arrange
+        using var harness = new RunnerHarness(FixtureSets.Misnamespaced, new NoNetworkHandler());
+
+        // Act
+        var result = await harness.Run("--all");
+
+        // Assert
+        result.ShouldSatisfyAllConditions(
+            () => result.ExitCode.ShouldBe(0),
+            () => result.Output.ShouldContain("⚠ Ignored AdventOfCode2093.Day04.LeadingZeroDay"),
+            () => result.Output.ShouldContain("⚠ Ignored AdventOfCode2093.Day0.DayZero"),
+            () => result.Output.ShouldNotContain("--- 2093 Day 4 ---"),
+            () => result.Output.ShouldNotContain("--- 2093 Day 0 ---"));
+    }
+
+    [Fact]
     public async Task Run_TargetDayOnlyInMismatchedNamespace_WarnsBeforeReportingTheDayMissing()
     {
         // Arrange

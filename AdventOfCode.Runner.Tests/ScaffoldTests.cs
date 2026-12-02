@@ -31,6 +31,26 @@ public sealed class ScaffoldTests
             () => File.ReadAllText(harness.SolutionPath).ShouldBe("<Solution />\n"));
     }
 
+    [Theory]
+    [InlineData(2021)]
+    [InlineData(2023)]
+    public async Task Run_NewDayInYearExcludedFromRunner_PrintsUsageAndCreatesNothing(int year)
+    {
+        // Arrange
+        using var harness = new RunnerHarness();
+
+        // Act
+        var result = await harness.Run("new", year.ToString(), "1");
+
+        // Assert
+        result.ShouldSatisfyAllConditions(
+            () => result.ExitCode.ShouldBe(2),
+            () => result.Output.ShouldContain($"{year} is excluded from the runner"),
+            () => result.Output.ShouldContain("Usage: AdventOfCode.Runner"),
+            () => Directory.Exists(harness.YearFolder(year)).ShouldBeFalse(),
+            () => File.ReadAllText(harness.SolutionPath).ShouldBe("<Solution />\n"));
+    }
+
     [Fact]
     public async Task Run_NewDay_CreatesDayClassAndEmptyInputAndExampleFiles()
     {

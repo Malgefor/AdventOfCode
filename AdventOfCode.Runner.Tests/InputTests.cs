@@ -23,6 +23,22 @@ public sealed class InputTests
             () => result.Output.ShouldContain($"Part 2: ⚠ No input, paste it into {expectedPath}"));
     }
 
+    [Fact]
+    public async Task Run_AnswerSpanningLines_PrintsItAndSucceeds()
+    {
+        // Arrange
+        using var harness = new RunnerHarness();
+        harness.WriteInput(2090, 1, "AB\nCD");
+
+        // Act
+        var result = await harness.Run("2090", "1", "1");
+
+        // Assert
+        result.ShouldSatisfyAllConditions(
+            () => result.ExitCode.ShouldBe(0),
+            () => result.Output.ShouldContain("Part 1: AB\nCD ("));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("\r\n")]

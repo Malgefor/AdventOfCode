@@ -52,6 +52,9 @@ public static class CommandLine
 
     private static readonly Seq<string> KnownFlags = Seq(AllFlag, AcceptFlag, SubmitFlag);
 
+    // Mirrors the Exclude on the runner's year ProjectReference: a day scaffolded there would never run.
+    private static readonly Seq<int> ExcludedYears = Seq(2021, 2023);
+
     public static Either<string, Command> Parse(IReadOnlyList<string> args)
     {
         var flags = args.Where(IsFlag).ToSeq();
@@ -71,6 +74,8 @@ public static class CommandLine
     private static Either<string, Command> ParseNewDay(List<string> args) =>
         args.ToSeq().Map(ParsePositiveNumber).Sequence().Bind(numbers => numbers switch
         {
+            [var year, _] when ExcludedYears.Contains(year) =>
+                Left<string, Command>($"{year} is excluded from the runner, so {NewCommand} can't add a day to it"),
             [var year and >= FirstYear, var day and <= LastDay] =>
                 Right<string, Command>(new Command(new NewDayTarget(year, day), RunMode.Run)),
             [_, _] => Left<string, Command>($"{NewCommand} needs a year from {FirstYear} and a day from 1 to {LastDay}"),

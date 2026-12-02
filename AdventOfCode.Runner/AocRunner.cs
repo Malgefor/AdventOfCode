@@ -16,10 +16,9 @@ public sealed class AocRunner(
     IReadOnlyList<Assembly> dayAssemblies,
     HttpMessageHandler aocHandler)
 {
+    public const int UsageExitCode = 2;
     private const int SuccessExitCode = 0;
     private const int FailureExitCode = 1;
-    private const int UsageExitCode = 2;
-    private const string InputFileName = "input.txt";
 
     private static readonly Seq<int> Parts = Seq(1, 2);
 
@@ -59,7 +58,7 @@ public sealed class AocRunner(
         }
 
         await scaffolded.AddedToSolution.Match(
-            project => output.WriteLineAsync($"Added {project} to {Path.Combine(repoRoot.FullName, "AdventOfCode.slnx")}"),
+            project => output.WriteLineAsync($"Added {project} to {RepoLayout.SolutionPath(repoRoot)}"),
             () => Task.CompletedTask);
         await output.WriteLineAsync("The next dotnet run rebuilds the runner and picks up the new day.");
         return SuccessExitCode;
@@ -124,9 +123,8 @@ public sealed class AocRunner(
             {
                 var result = await RunPart(run, part);
                 await result.Answer
-                    .Bind(answer => run.Log.Accepted(part).Match(
-                        accepted => Left<string, string>($"it already has an accepted answer: {accepted}"),
-                        () => Right<string, string>(answer)))
+                    .Bind(SingleLine)
+                    .Bind(answer => NotYetAccepted(run.Log, part, answer))
                     .Match(
                         async answer =>
                         {
@@ -149,6 +147,7 @@ public sealed class AocRunner(
                 var result = await RunPart(run, part);
                 var cookie = await this.session.Cookie();
                 return await result.Answer
+                    .Bind(SingleLine)
                     .Bind(answer => Unsubmitted(run.Log, part, answer))
                     .Bind(answer => cookie
                         .Map(value => (answer, cookie: value))
@@ -168,11 +167,19 @@ public sealed class AocRunner(
             });
 
     private static Either<string, string> Unsubmitted(AnswerLog log, int part, string answer) =>
+        NotYetAccepted(log, part, answer).Bind(_ => log.VerdictFor(part, answer).Match(
+            verdict => Left<string, string>($"{answer} was already submitted and was {AnswerLog.Describe(verdict)}"),
+            () => Right<string, string>(answer)));
+
+    private static Either<string, string> NotYetAccepted(AnswerLog log, int part, string answer) =>
         log.Accepted(part).Match(
             accepted => Left<string, string>($"it already has an accepted answer: {accepted}"),
-            () => log.VerdictFor(part, answer).Match(
-                verdict => Left<string, string>($"{answer} was already submitted and was {AnswerLog.Describe(verdict)}"),
-                () => Right<string, string>(answer)));
+            () => Right<string, string>(answer));
+
+    private static Either<string, string> SingleLine(string answer) =>
+        answer.IndexOfAny(['\r', '\n']) >= 0
+            ? Left<string, string>($"its answer spans more than one line, which {AnswerLog.FileName} can't hold")
+            : Right<string, string>(answer);
 
     // Only a real verdict is logged; any other reply leaves answers.txt untouched.
     private async Task<bool> Submit(DayRun run, int part, string answer, string cookie)
@@ -221,7 +228,8 @@ public sealed class AocRunner(
         }
 
         return outcomes.TrueForAll(outcome => outcome == RunOutcome.Passed)
-            ? await RunRealInput(solve, part, Path.Combine(DayFolder(run.Day), InputFileName), run.Log.Accepted(part))
+            ? await RunRealInput(
+                solve, part, Path.Combine(DayFolder(run.Day), RepoLayout.InputFileName), run.Log.Accepted(part))
             : PartResult.Unanswered(!outcomes.Exists(Fails), "its examples didn't pass");
     }
 
@@ -358,8 +366,7 @@ public sealed class AocRunner(
 
     private static bool Fails(RunOutcome outcome) => outcome is RunOutcome.Wrong or RunOutcome.Crashed;
 
-    private string DayFolder(DiscoveredDay day) =>
-        Path.Combine(repoRoot.FullName, $"AdventOfCode{day.Year}", $"Day{day.Day}");
+    private string DayFolder(DiscoveredDay day) => RepoLayout.DayFolder(repoRoot, day.Year, day.Day);
 
     private static async Task<Option<string>> ReadNonEmpty(string path) =>
         File.Exists(path)
@@ -376,7 +383,6 @@ public sealed class AocRunner(
 
     private sealed record DayRun(DiscoveredDay Day, IDay Instance, AnswerLog Log);
 
-    // Answer is the real answer, or Left with why there is none.
     private sealed record PartResult(bool Passed, Either<string, string> Answer)
     {
         public static PartResult Unanswered(bool passed, string reason) => new(passed, Left<string, string>(reason));

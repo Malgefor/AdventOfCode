@@ -11,8 +11,6 @@ public sealed record ScaffoldedDay(Seq<string> Created, Option<string> AddedToSo
 
 public static class DayScaffold
 {
-    private const string SolutionFileName = "AdventOfCode.slnx";
-
     private const string YearProject =
         """
         <Project Sdk="Microsoft.NET.Sdk">
@@ -32,8 +30,8 @@ public static class DayScaffold
     public static Either<string, ScaffoldedDay> Create(
         DirectoryInfo repoRoot, Seq<DiscoveredDay> discovered, NewDayTarget target)
     {
-        var yearFolder = Path.Combine(repoRoot.FullName, $"AdventOfCode{target.Year}");
-        var dayFolder = Path.Combine(yearFolder, $"Day{target.Day}");
+        var yearFolder = RepoLayout.YearFolder(repoRoot, target.Year);
+        var dayFolder = RepoLayout.DayFolder(repoRoot, target.Year, target.Day);
         var existingClass = discovered.Find(day => day.Year == target.Year && day.Day == target.Day);
 
         return (Directory.Exists(dayFolder), existingClass.Case) switch
@@ -47,15 +45,15 @@ public static class DayScaffold
 
     private static ScaffoldedDay Scaffold(DirectoryInfo repoRoot, string yearFolder, string dayFolder, NewDayTarget target)
     {
-        var projectName = $"AdventOfCode{target.Year}";
+        var projectName = RepoLayout.ProjectName(target.Year);
         var projectPath = Path.Combine(yearFolder, $"{projectName}.csproj");
         var yearProject = File.Exists(projectPath)
             ? Seq<NewFile>()
             : Seq1(new NewFile(projectPath, YearProject));
         var dayFiles = Seq(
-            new NewFile(Path.Combine(dayFolder, $"Day{target.Day}.cs"), DayClass(target)),
-            new NewFile(Path.Combine(dayFolder, "input.txt"), string.Empty),
-            new NewFile(Path.Combine(dayFolder, "example.txt"), string.Empty));
+            new NewFile(Path.Combine(dayFolder, $"{RepoLayout.DayName(target.Day)}.cs"), DayClass(target)),
+            new NewFile(Path.Combine(dayFolder, RepoLayout.InputFileName), string.Empty),
+            new NewFile(Path.Combine(dayFolder, RepoLayout.ExampleFileName), string.Empty));
 
         Directory.CreateDirectory(dayFolder);
         var created = yearProject.Concat(dayFiles).Map(file =>
@@ -66,7 +64,7 @@ public static class DayScaffold
 
         var addedToSolution = yearProject.IsEmpty
             ? None
-            : AddToSolution(Path.Combine(repoRoot.FullName, SolutionFileName), $"{projectName}/{projectName}.csproj");
+            : AddToSolution(RepoLayout.SolutionPath(repoRoot),$"{projectName}/{projectName}.csproj");
 
         return new ScaffoldedDay(created, addedToSolution);
     }

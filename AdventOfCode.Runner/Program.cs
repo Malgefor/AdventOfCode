@@ -7,8 +7,6 @@ using LanguageExt;
 
 using static LanguageExt.Prelude;
 
-const string SolutionFileName = "AdventOfCode.slnx";
-
 Console.OutputEncoding = Encoding.UTF8;
 
 return await FindRepoRoot(new DirectoryInfo(AppContext.BaseDirectory)).Match(
@@ -21,12 +19,12 @@ return await FindRepoRoot(new DirectoryInfo(AppContext.BaseDirectory)).Match(
     },
     () =>
     {
-        Console.Out.WriteLine($"Could not find {SolutionFileName} above {AppContext.BaseDirectory}");
-        return Task.FromResult(2);
+        Console.Out.WriteLine($"Could not find {RepoLayout.SolutionFileName} above {AppContext.BaseDirectory}");
+        return Task.FromResult(AocRunner.UsageExitCode);
     });
 
 static Option<DirectoryInfo> FindRepoRoot(DirectoryInfo directory) =>
-    File.Exists(Path.Combine(directory.FullName, SolutionFileName))
+    File.Exists(RepoLayout.SolutionPath(directory))
         ? directory
         : Optional(directory.Parent).Bind(FindRepoRoot);
 

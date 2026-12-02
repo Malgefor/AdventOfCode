@@ -163,6 +163,26 @@ public sealed class AcceptTests
             () => result.Output.ShouldNotContain("--- "));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Run_AcceptAnswerSpanningLines_SaysWhyAndRecordsNothing(int part)
+    {
+        // Arrange
+        using var harness = new RunnerHarness();
+        harness.WriteInput(2090, 1, "AB\nCD");
+
+        // Act
+        var result = await harness.Run("2090", "1", $"{part}", "--accept");
+
+        // Assert
+        result.ShouldSatisfyAllConditions(
+            () => result.ExitCode.ShouldBe(0),
+            () => result.Output.ShouldContain(
+                $"Nothing recorded for part {part}: its answer spans more than one line, which answers.txt can't hold"),
+            () => File.Exists(Path.Combine(harness.DayFolder(2090, 1), "answers.txt")).ShouldBeFalse());
+    }
+
     [Fact]
     public async Task Run_AcceptOnLegacyDay_RefusesWithUsageCodeAndRunsNothing()
     {

@@ -58,6 +58,6 @@ public static partial class DayDiscovery
             ? Some((int.Parse(match.Groups["year"].Value), int.Parse(match.Groups["day"].Value)))
             : None;
 
-    [GeneratedRegex(@"^AdventOfCode(?<year>\d{4})\.Day(?<day>\d{1,2})$")]
+    [GeneratedRegex(@"^AdventOfCode(?<year>\d{4})\.Day(?<day>[1-9]\d?)$")]
     private static partial Regex DayNamespace();
 }

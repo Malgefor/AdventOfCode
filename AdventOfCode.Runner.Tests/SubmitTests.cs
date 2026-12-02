@@ -207,6 +207,29 @@ public sealed class SubmitTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Run_SubmitAnswerSpanningLines_SaysWhyAndSendsNothing(int part)
+    {
+        // Arrange
+        var aoc = RecordingAocHandler.Page(AocPages.Reply(AocPages.RightAnswerSentence));
+        using var harness = new RunnerHarness(FixtureSets.Main, aoc);
+        harness.WriteSession("cookie123");
+        harness.WriteInput(2090, 1, "AB\nCD");
+
+        // Act
+        var result = await harness.Run("2090", "1", $"{part}", "--submit");
+
+        // Assert
+        result.ShouldSatisfyAllConditions(
+            () => result.ExitCode.ShouldBe(0),
+            () => result.Output.ShouldContain(
+                $"Nothing submitted for part {part}: its answer spans more than one line, which answers.txt can't hold"),
+            () => aoc.Requests.ShouldBeEmpty(),
+            () => File.Exists(Path.Combine(harness.DayFolder(2090, 1), "answers.txt")).ShouldBeFalse());
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("  \r\n")]
     public async Task Run_SubmitWithEmptySession_SaysWhereToPasteItAndSendsNothing(string session)
