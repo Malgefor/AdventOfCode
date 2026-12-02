@@ -18,10 +18,15 @@ public sealed class RunnerHarness : IDisposable
         this.aocHandler = aocHandler;
         this.RepoRoot = Directory.CreateDirectory(
             Path.Combine(Path.GetTempPath(), "aoc-runner-tests", Guid.NewGuid().ToString("N")));
-        File.WriteAllText(Path.Combine(this.RepoRoot.FullName, "AdventOfCode.slnx"), "<Solution />\n");
+        this.SolutionPath = Path.Combine(this.RepoRoot.FullName, "AdventOfCode.slnx");
+        File.WriteAllText(this.SolutionPath, "<Solution />\n");
     }
 
     public DirectoryInfo RepoRoot { get; }
+
+    public string SolutionPath { get; }
+
+    public string YearFolder(int year) => Path.Combine(this.RepoRoot.FullName, $"AdventOfCode{year}");
 
     public string DayFolder(int year, int day) =>
         Path.Combine(this.RepoRoot.FullName, $"AdventOfCode{year}", $"Day{day}");

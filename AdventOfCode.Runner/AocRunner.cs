@@ -44,9 +44,25 @@ public sealed class AocRunner(
                 $"⚠ Ignored {type.FullName}: its namespace doesn't match AdventOfCode{{Year}}.Day{{N}}");
         }
 
-        return await DaySelection.Select(discovery.Days, command.Target)
-            .Bind(selection => selection.Supports(command.Mode))
-            .Match(selection => RunSelection(selection, command.Mode), ReportUsageError);
+        return command.Target is NewDayTarget newDay
+            ? await DayScaffold.Create(repoRoot, discovery.Days, newDay).Match(ReportScaffolded, ReportUsageError)
+            : await DaySelection.Select(discovery.Days, command.Target)
+                .Bind(selection => selection.Supports(command.Mode))
+                .Match(selection => RunSelection(selection, command.Mode), ReportUsageError);
+    }
+
+    private async Task<int> ReportScaffolded(ScaffoldedDay scaffolded)
+    {
+        foreach (var path in scaffolded.Created)
+        {
+            await output.WriteLineAsync($"Created {path}");
+        }
+
+        await scaffolded.AddedToSolution.Match(
+            project => output.WriteLineAsync($"Added {project} to {Path.Combine(repoRoot.FullName, "AdventOfCode.slnx")}"),
+            () => Task.CompletedTask);
+        await output.WriteLineAsync("The next dotnet run rebuilds the runner and picks up the new day.");
+        return SuccessExitCode;
     }
 
     private async Task<int> RunSelection(DaySelection selection, RunMode mode)
