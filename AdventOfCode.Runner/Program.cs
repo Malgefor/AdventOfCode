@@ -14,7 +14,8 @@ Console.OutputEncoding = Encoding.UTF8;
 return await FindRepoRoot(new DirectoryInfo(AppContext.BaseDirectory)).Match(
     async repoRoot =>
     {
-        using var aocHandler = new HttpClientHandler();
+        // A login redirect must surface as an expired cookie, and the session cookie goes in as a plain header.
+        using var aocHandler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false };
         var runner = new AocRunner(Console.Out, repoRoot, YearAssemblies(), aocHandler);
         return await runner.Run(args);
     },

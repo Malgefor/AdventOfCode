@@ -37,6 +37,13 @@ public sealed class RunnerHarness : IDisposable
         return path;
     }
 
+    public string WriteSession(string content)
+    {
+        var path = Path.Combine(this.RepoRoot.FullName, ".aoc-session");
+        File.WriteAllText(path, content);
+        return path;
+    }
+
     public async Task<RunResult> Run(params string[] args)
     {
         using var output = new StringWriter();

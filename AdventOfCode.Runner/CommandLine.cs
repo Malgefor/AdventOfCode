@@ -18,6 +18,7 @@ public enum RunMode
 {
     Run,
     Accept,
+    Submit,
 }
 
 public sealed record Command(Target Target, RunMode Mode);
@@ -26,7 +27,7 @@ public static class CommandLine
 {
     public const string Usage =
         """
-        Usage: AdventOfCode.Runner [year [day [part]]] [--all] [--accept]
+        Usage: AdventOfCode.Runner [year [day [part]]] [--all] [--accept | --submit]
           (no target)      run the latest day
           year             run every day of that year
           year day         run one day
@@ -34,22 +35,25 @@ public static class CommandLine
           --all            run every day of every year
           --accept         record the computed answer in answers.txt as accepted; targets the given part,
                            or else the first part without an accepted answer (single day only)
+          --submit         post the computed answer to adventofcode.com and log the verdict in answers.txt;
+                           same target part as --accept, needs the session cookie in .aoc-session
         """;
 
     private const string AllFlag = "--all";
     private const string AcceptFlag = "--accept";
+    private const string SubmitFlag = "--submit";
 
-    private static readonly Seq<string> KnownFlags = Seq(AllFlag, AcceptFlag);
+    private static readonly Seq<string> KnownFlags = Seq(AllFlag, AcceptFlag, SubmitFlag);
 
     public static Either<string, Command> Parse(IReadOnlyList<string> args)
     {
         var flags = args.Where(IsFlag).ToSeq();
         var positional = args.Where(arg => !IsFlag(arg)).ToList();
         var unknown = flags.Filter(flag => !KnownFlags.Contains(flag));
-        var mode = flags.Contains(AcceptFlag) ? RunMode.Accept : RunMode.Run;
 
         return unknown.IsEmpty
-            ? ParseTarget(positional, flags.Contains(AllFlag)).Bind(target => WithMode(target, mode))
+            ? ModeOf(flags).Bind(mode =>
+                ParseTarget(positional, flags.Contains(AllFlag)).Bind(target => WithMode(target, mode)))
             : Left($"Unknown option: {string.Join(' ', unknown)}");
     }
 
@@ -57,7 +61,17 @@ public static class CommandLine
         mode switch
         {
             RunMode.Accept => AcceptFlag,
+            RunMode.Submit => SubmitFlag,
             _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Plain runs have no flag"),
+        };
+
+    private static Either<string, RunMode> ModeOf(Seq<string> flags) =>
+        (flags.Contains(AcceptFlag), flags.Contains(SubmitFlag)) switch
+        {
+            (true, true) => Left<string, RunMode>($"{AcceptFlag} and {SubmitFlag} can't be combined"),
+            (true, false) => RunMode.Accept,
+            (false, true) => RunMode.Submit,
+            (false, false) => RunMode.Run,
         };
 
     private static bool IsFlag(string arg) => arg.StartsWith('-');

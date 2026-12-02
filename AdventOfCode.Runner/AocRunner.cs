@@ -23,8 +23,12 @@ public sealed class AocRunner(
 
     private static readonly Seq<int> Parts = Seq(1, 2);
 
+    private readonly AocSession session = AocSession.At(repoRoot);
+    private readonly AocClient aoc = new(aocHandler);
+
     public async Task<int> Run(IReadOnlyList<string> args)
     {
+        await this.session.EnsureExists();
         var plan = CommandLine.Parse(args)
             .MapLeft(error => $"{error}{Environment.NewLine}{Environment.NewLine}{CommandLine.Usage}")
             .Bind(command => DayDiscovery.Discover(dayAssemblies).Map(discovery => (command, discovery)));
@@ -73,9 +77,12 @@ public sealed class AocRunner(
 
         var passed = Activator.CreateInstance(day.Type) switch
         {
-            IDay instance => mode == RunMode.Accept
-                ? await AcceptPart(new DayRun(day, instance, log), partFilter)
-                : await RunParts(new DayRun(day, instance, log), partFilter),
+            IDay instance => mode switch
+            {
+                RunMode.Accept => await AcceptPart(new DayRun(day, instance, log), partFilter),
+                RunMode.Submit => await SubmitPart(new DayRun(day, instance, log), partFilter),
+                _ => await RunParts(new DayRun(day, instance, log), partFilter),
+            },
             IPuzzleDay legacy => await RunLegacyDay(legacy, log),
             _ => true,
         };
@@ -118,6 +125,67 @@ public sealed class AocRunner(
                 await output.WriteLineAsync("Both parts are already accepted, nothing to record");
                 return true;
             });
+
+    private async Task<bool> SubmitPart(DayRun run, Option<int> partFilter) =>
+        await TargetPart(partFilter, run.Log).Match(
+            async part =>
+            {
+                var result = await RunPart(run, part);
+                var cookie = await this.session.Cookie();
+                return await result.Answer
+                    .Bind(answer => Unsubmitted(run.Log, part, answer))
+                    .Bind(answer => cookie
+                        .Map(value => (answer, cookie: value))
+                        .ToEither($".aoc-session is empty, paste your adventofcode.com session cookie into {this.session.Path}"))
+                    .Match(
+                        async submission => result.Passed & await Submit(run, part, submission.answer, submission.cookie),
+                        async reason =>
+                        {
+                            await output.WriteLineAsync($"Nothing submitted for part {part}: {reason}");
+                            return result.Passed;
+                        });
+            },
+            async () =>
+            {
+                await output.WriteLineAsync("Both parts are already accepted, nothing to submit");
+                return true;
+            });
+
+    private static Either<string, string> Unsubmitted(AnswerLog log, int part, string answer) =>
+        log.Accepted(part).Match(
+            accepted => Left<string, string>($"it already has an accepted answer: {accepted}"),
+            () => log.VerdictFor(part, answer).Match(
+                verdict => Left<string, string>($"{answer} was already submitted and was {AnswerLog.Describe(verdict)}"),
+                () => Right<string, string>(answer)));
+
+    // Only a real verdict is logged; any other reply leaves answers.txt untouched.
+    private async Task<bool> Submit(DayRun run, int part, string answer, string cookie)
+    {
+        var reply = await this.aoc.Submit(run.Day.Year, run.Day.Day, part, answer, cookie);
+        switch (reply)
+        {
+            case VerdictReply(var verdict, var sentence):
+                await output.WriteLineAsync($"AoC: {sentence}");
+                await run.Log.Append(new AnswerEntry(part, answer, verdict));
+                await output.WriteLineAsync(
+                    $"Recorded part {part}: {answer} {AnswerLog.Describe(verdict)} in {run.Log.Path}");
+                return verdict == Verdict.Accepted;
+            case TooRecentlyReply(var sentence):
+                await output.WriteLineAsync($"AoC: {sentence}");
+                return true;
+            case WrongLevelReply(var sentence):
+                await output.WriteLineAsync($"AoC: {sentence}");
+                await output.WriteLineAsync($"Part {part} is already solved or locked, nothing recorded");
+                return true;
+            case UnreadableReply(var problem, var sentence):
+                await sentence.Match(text => output.WriteLineAsync($"AoC: {text}"), () => Task.CompletedTask);
+                await output.WriteLineAsync(
+                    $"Nothing recorded for part {part}: {problem}. Refresh your session cookie in {this.session.Path} and try again");
+                return true;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(reply), reply, "Unknown reply");
+        }
+    }
 
     private static Option<int> TargetPart(Option<int> partFilter, AnswerLog log) =>
         partFilter.Match(part => Some(part), () => Parts.Find(part => log.Accepted(part).IsNone));
