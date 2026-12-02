@@ -9,4 +9,13 @@ public static class FixtureSets
 
     public static IReadOnlyList<Assembly> LegacyLatest { get; } =
         [typeof(AdventOfCode2096.Day2.LegacyLatestDay).Assembly];
+
+    public static IReadOnlyList<Assembly> LegacyFailures { get; } =
+        [typeof(AdventOfCode2094.Day1.CrashingLegacyDay).Assembly];
+
+    public static IReadOnlyList<Assembly> Misnamespaced { get; } =
+        [typeof(AdventOfCode2093.Days.Day2.TypoDay).Assembly];
+
+    public static IReadOnlyList<Assembly> Duplicates { get; } =
+        [typeof(AdventOfCode2092.Day1.LegacyDay1).Assembly];
 }

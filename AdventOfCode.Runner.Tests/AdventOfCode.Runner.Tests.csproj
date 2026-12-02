@@ -16,7 +16,10 @@
     <ItemGroup>
         <ProjectReference Include="..\AdventOfCode.Generic\AdventOfCode.Generic.csproj" />
         <ProjectReference Include="..\AdventOfCode.Runner\AdventOfCode.Runner.csproj" />
+        <ProjectReference Include="..\AdventOfCode.Runner.Tests.Fixtures.Duplicates\AdventOfCode.Runner.Tests.Fixtures.Duplicates.csproj" />
+        <ProjectReference Include="..\AdventOfCode.Runner.Tests.Fixtures.LegacyFailures\AdventOfCode.Runner.Tests.Fixtures.LegacyFailures.csproj" />
         <ProjectReference Include="..\AdventOfCode.Runner.Tests.Fixtures.LegacyLatest\AdventOfCode.Runner.Tests.Fixtures.LegacyLatest.csproj" />
+        <ProjectReference Include="..\AdventOfCode.Runner.Tests.Fixtures.Misnamespaced\AdventOfCode.Runner.Tests.Fixtures.Misnamespaced.csproj" />
     </ItemGroup>
 
     <ItemGroup>

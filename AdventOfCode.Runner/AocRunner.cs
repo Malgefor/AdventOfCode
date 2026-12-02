@@ -17,6 +17,7 @@ public sealed class AocRunner(
     HttpMessageHandler aocHandler)
 {
     private const int SuccessExitCode = 0;
+    private const int FailureExitCode = 1;
     private const int UsageExitCode = 2;
     private const string InputFileName = "input.txt";
 
@@ -24,21 +25,33 @@ public sealed class AocRunner(
 
     public async Task<int> Run(IReadOnlyList<string> args)
     {
-        var selection = CommandLine.Parse(args)
+        var plan = CommandLine.Parse(args)
             .MapLeft(error => $"{error}{Environment.NewLine}{Environment.NewLine}{CommandLine.Usage}")
-            .Bind(target => DaySelection.Select(DayDiscovery.Discover(dayAssemblies), target));
+            .Bind(target => DayDiscovery.Discover(dayAssemblies).Map(discovery => (target, discovery)));
 
-        return await selection.Match(RunSelection, ReportUsageError);
+        return await plan.Match(planned => RunDiscovered(planned.target, planned.discovery), ReportUsageError);
+    }
+
+    private async Task<int> RunDiscovered(Target target, Discovery discovery)
+    {
+        foreach (var type in discovery.Misnamespaced)
+        {
+            await output.WriteLineAsync(
+                $"⚠ Ignored {type.FullName}: its namespace doesn't match AdventOfCode{{Year}}.Day{{N}}");
+        }
+
+        return await DaySelection.Select(discovery.Days, target).Match(RunSelection, ReportUsageError);
     }
 
     private async Task<int> RunSelection(DaySelection selection)
     {
+        var passed = true;
         foreach (var day in selection.Days)
         {
-            await RunDay(day, selection.Part);
+            passed &= await RunDay(day, selection.Part);
         }
 
-        return SuccessExitCode;
+        return passed ? SuccessExitCode : FailureExitCode;
     }
 
     private async Task<int> ReportUsageError(string error)
@@ -47,62 +60,98 @@ public sealed class AocRunner(
         return UsageExitCode;
     }
 
-    private async Task RunDay(DiscoveredDay day, Option<int> partFilter)
+    private async Task<bool> RunDay(DiscoveredDay day, Option<int> partFilter)
     {
         await output.WriteLineAsync($"--- {day.Year} Day {day.Day} ---");
 
-        switch (Activator.CreateInstance(day.Type))
+        var passed = Activator.CreateInstance(day.Type) switch
         {
-            case IDay instance:
-                await RunDay(day, instance, partFilter);
-                break;
-            case IPuzzleDay legacy:
-                await RunLegacyDay(legacy);
-                break;
-        }
+            IDay instance => await RunDay(day, instance, partFilter),
+            IPuzzleDay legacy => await RunLegacyDay(legacy),
+            _ => true,
+        };
 
         await output.WriteLineAsync();
+        return passed;
     }
 
-    private async Task RunDay(DiscoveredDay day, IDay instance, Option<int> partFilter)
+    private async Task<bool> RunDay(DiscoveredDay day, IDay instance, Option<int> partFilter)
     {
         var inputPath = Path.Combine(DayFolder(day), InputFileName);
         var input = (await ReadNonEmpty(inputPath)).Map(content => PuzzleInput.FromFileContent(content, isExample: false));
 
+        var passed = true;
         foreach (var part in Parts.Filter(part => partFilter.ForAll(wanted => wanted == part)))
         {
-            await input.Match(
+            passed &= await input.Match(
                 found => RunPart(instance, part, found),
-                () => output.WriteLineAsync($"Part {part}: ⚠ No input, paste it into {inputPath}"));
+                async () =>
+                {
+                    await output.WriteLineAsync($"Part {part}: ⚠ No input, paste it into {inputPath}");
+                    return true;
+                });
         }
+
+        return passed;
     }
 
     // Each part's time is the gap between yields; days that compute eagerly before returning charge it all to part 1.
-    private async Task RunLegacyDay(IPuzzleDay legacy)
+    private async Task<bool> RunLegacyDay(IPuzzleDay legacy)
     {
         var stopwatch = Stopwatch.StartNew();
-        using var results = legacy.PuzzleResults().GetEnumerator();
+        var passed = true;
         var part = 1;
 
-        while (results.MoveNext())
+        try
         {
-            stopwatch.Stop();
-            await output.WriteLineAsync(
-                $"Part {part}: {results.Current.PuzzleAnswer} ({FormatElapsed(stopwatch.Elapsed)})");
-            part++;
-            stopwatch.Restart();
+            using var results = legacy.PuzzleResults().GetEnumerator();
+            while (results.MoveNext())
+            {
+                stopwatch.Stop();
+                var answer = Optional(results.Current).Bind(result => Optional(result.PuzzleAnswer));
+                passed &= await ReportAnswer(part, answer, stopwatch.Elapsed);
+                part++;
+                stopwatch.Restart();
+            }
+
+            return passed;
+        }
+        catch (Exception exception)
+        {
+            // A legacy enumerator can't resume after throwing, so the exception ends the whole day.
+            return passed & await ReportException(part, exception);
         }
     }
 
-    private async Task RunPart(IDay instance, int part, PuzzleInput input)
+    private async Task<bool> RunPart(IDay instance, int part, PuzzleInput input)
     {
         Func<PuzzleInput, object> solve = part == 1 ? instance.Part1 : instance.Part2;
 
         var stopwatch = Stopwatch.StartNew();
-        var answer = solve(input);
-        stopwatch.Stop();
+        try
+        {
+            var answer = Optional(solve(input));
+            stopwatch.Stop();
+            return await ReportAnswer(part, answer.Map(Render), stopwatch.Elapsed);
+        }
+        catch (Exception exception)
+        {
+            return await ReportException(part, exception);
+        }
+    }
 
-        await output.WriteLineAsync($"Part {part}: {Render(answer)} ({FormatElapsed(stopwatch.Elapsed)})");
+    private async Task<bool> ReportException(int part, Exception exception)
+    {
+        var notImplemented = exception is NotImplementedException;
+        await output.WriteLineAsync(notImplemented ? $"Part {part}: not implemented" : $"Part {part}: ❌ {exception}");
+        return notImplemented;
+    }
+
+    private async Task<bool> ReportAnswer(int part, Option<string> answer, TimeSpan elapsed)
+    {
+        await output.WriteLineAsync(
+            $"Part {part}: {answer.IfNone("❌ returned null")} ({FormatElapsed(elapsed)})");
+        return answer.IsSome;
     }
 
     private string DayFolder(DiscoveredDay day) =>

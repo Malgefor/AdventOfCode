@@ -3,6 +3,9 @@
     <File Path="Directory.Build.props" />
   </Folder>
   <Project Path="AdventOfCode.Generic/AdventOfCode.Generic.csproj" />
+  <Project Path="AdventOfCode.Runner.Tests.Fixtures.Duplicates/AdventOfCode.Runner.Tests.Fixtures.Duplicates.csproj" />
+  <Project Path="AdventOfCode.Runner.Tests.Fixtures.LegacyFailures/AdventOfCode.Runner.Tests.Fixtures.LegacyFailures.csproj" />
+  <Project Path="AdventOfCode.Runner.Tests.Fixtures.Misnamespaced/AdventOfCode.Runner.Tests.Fixtures.Misnamespaced.csproj" />
   <Project Path="AdventOfCode.Runner.Tests.Fixtures.LegacyLatest/AdventOfCode.Runner.Tests.Fixtures.LegacyLatest.csproj" />
   <Project Path="AdventOfCode.Runner.Tests/AdventOfCode.Runner.Tests.csproj" />
   <Project Path="AdventOfCode.Runner/AdventOfCode.Runner.csproj" />

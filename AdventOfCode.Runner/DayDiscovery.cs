@@ -11,19 +11,42 @@ namespace AdventOfCode.Runner;
 
 public sealed record DiscoveredDay(int Year, int Day, Type Type);
 
+public sealed record Discovery(Seq<DiscoveredDay> Days, Seq<Type> Misnamespaced);
+
 public static partial class DayDiscovery
 {
-    public static Seq<DiscoveredDay> Discover(IEnumerable<Assembly> dayAssemblies) =>
-        dayAssemblies
+    public static Either<string, Discovery> Discover(IEnumerable<Assembly> dayAssemblies)
+    {
+        var candidates = dayAssemblies
             .SelectMany(assembly => assembly.GetTypes())
             .Where(IsRunnableDay)
-            .Select(type => Optional(type.Namespace)
-                .Bind(ParseNamespace)
-                .Map(yearDay => new DiscoveredDay(yearDay.Year, yearDay.Day, type)))
-            .Somes()
+            .Select(type => (Type: type, YearDay: Optional(type.Namespace).Bind(ParseNamespace)))
+            .ToSeq();
+
+        var days = candidates
+            .Choose(candidate => candidate.YearDay.Map(yearDay => new DiscoveredDay(yearDay.Year, yearDay.Day, candidate.Type)))
             .OrderBy(day => day.Year)
             .ThenBy(day => day.Day)
             .ToSeq();
+
+        var misnamespaced = candidates
+            .Filter(candidate => candidate.YearDay.IsNone)
+            .Map(candidate => candidate.Type)
+            .OrderBy(type => type.FullName)
+            .ToSeq();
+
+        var duplicates = days
+            .GroupBy(day => (day.Year, day.Day))
+            .Where(claims => claims.Count() > 1)
+            .Select(claims =>
+                $"{claims.Key.Year} Day {claims.Key.Day} is claimed by more than one type: "
+                + string.Join(", ", claims.Select(claim => claim.Type.FullName).Order()))
+            .ToSeq();
+
+        return duplicates.IsEmpty
+            ? Right(new Discovery(days, misnamespaced))
+            : Left(string.Join(Environment.NewLine, duplicates));
+    }
 
     private static bool IsRunnableDay(Type type) =>
         !type.IsAbstract
