@@ -3,6 +3,7 @@
     <File Path="Directory.Build.props" />
   </Folder>
   <Project Path="AdventOfCode.Generic/AdventOfCode.Generic.csproj" />
+  <Project Path="AdventOfCode.Runner.Tests.Fixtures.LegacyLatest/AdventOfCode.Runner.Tests.Fixtures.LegacyLatest.csproj" />
   <Project Path="AdventOfCode.Runner.Tests/AdventOfCode.Runner.Tests.csproj" />
   <Project Path="AdventOfCode.Runner/AdventOfCode.Runner.csproj" />
   <Project Path="AdventOfCode2022/AdventOfCode2022.csproj" />

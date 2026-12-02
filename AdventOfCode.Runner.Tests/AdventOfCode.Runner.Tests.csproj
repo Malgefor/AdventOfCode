@@ -16,6 +16,11 @@
     <ItemGroup>
         <ProjectReference Include="..\AdventOfCode.Generic\AdventOfCode.Generic.csproj" />
         <ProjectReference Include="..\AdventOfCode.Runner\AdventOfCode.Runner.csproj" />
+        <ProjectReference Include="..\AdventOfCode.Runner.Tests.Fixtures.LegacyLatest\AdventOfCode.Runner.Tests.Fixtures.LegacyLatest.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <EmbeddedResource Include="Fixtures\AdventOfCode2097\Day1.input.txt" LogicalName="AdventOfCode2097.Day1.input.txt" />
     </ItemGroup>
 
     <ItemGroup>

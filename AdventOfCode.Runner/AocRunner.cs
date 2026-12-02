@@ -51,7 +51,21 @@ public sealed class AocRunner(
     {
         await output.WriteLineAsync($"--- {day.Year} Day {day.Day} ---");
 
-        var instance = (IDay)Activator.CreateInstance(day.Type)!;
+        switch (Activator.CreateInstance(day.Type))
+        {
+            case IDay instance:
+                await RunDay(day, instance, partFilter);
+                break;
+            case IPuzzleDay legacy:
+                await RunLegacyDay(legacy);
+                break;
+        }
+
+        await output.WriteLineAsync();
+    }
+
+    private async Task RunDay(DiscoveredDay day, IDay instance, Option<int> partFilter)
+    {
         var inputPath = Path.Combine(DayFolder(day), InputFileName);
         var input = (await ReadNonEmpty(inputPath)).Map(content => PuzzleInput.FromFileContent(content, isExample: false));
 
@@ -61,8 +75,23 @@ public sealed class AocRunner(
                 found => RunPart(instance, part, found),
                 () => output.WriteLineAsync($"Part {part}: ⚠ No input, paste it into {inputPath}"));
         }
+    }
 
-        await output.WriteLineAsync();
+    // Each part's time is the gap between yields; days that compute eagerly before returning charge it all to part 1.
+    private async Task RunLegacyDay(IPuzzleDay legacy)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        using var results = legacy.PuzzleResults().GetEnumerator();
+        var part = 1;
+
+        while (results.MoveNext())
+        {
+            stopwatch.Stop();
+            await output.WriteLineAsync(
+                $"Part {part}: {results.Current.PuzzleAnswer} ({FormatElapsed(stopwatch.Elapsed)})");
+            part++;
+            stopwatch.Restart();
+        }
     }
 
     private async Task RunPart(IDay instance, int part, PuzzleInput input)

@@ -1,9 +1,5 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
-    <PropertyGroup>
-        <OutputType>Exe</OutputType>
-    </PropertyGroup>
-
     <ItemGroup>
         <PackageReference Include="LanguageExt.Core" Version="4.4.9"/>
     </ItemGroup>

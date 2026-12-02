@@ -10,6 +10,10 @@
 
     <ItemGroup>
         <ProjectReference Include="..\AdventOfCode.Generic\AdventOfCode.Generic.csproj" />
+        <!-- 2021 and 2023 stay out until their [Union] types no longer need CodeGeneration.Roslyn. -->
+        <ProjectReference
+            Include="..\AdventOfCode20*\AdventOfCode20*.csproj"
+            Exclude="..\AdventOfCode2021\AdventOfCode2021.csproj;..\AdventOfCode2023\AdventOfCode2023.csproj" />
     </ItemGroup>
 
 </Project>

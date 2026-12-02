@@ -27,7 +27,7 @@ public static partial class DayDiscovery
 
     private static bool IsRunnableDay(Type type) =>
         !type.IsAbstract
-        && typeof(IDay).IsAssignableFrom(type)
+        && (typeof(IDay).IsAssignableFrom(type) || typeof(IPuzzleDay).IsAssignableFrom(type))
         && type.GetConstructor(Type.EmptyTypes) is not null;
 
     private static Option<(int Year, int Day)> ParseNamespace(string ns) =>
